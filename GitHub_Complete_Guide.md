@@ -879,75 +879,1355 @@ git commit -m "Update submodule"
 
 ## Sample Projects
 
-### Sample Project 1: Node.js Express API
+### Sample Project 1: Complete Node.js Express REST API
 
-**File: package.json**
+**GitHub Repository Examples:**
+- **Official Express Examples**: https://github.com/expressjs/express/tree/master/examples
+- **Node.js Best Practices**: https://github.com/goldbergyoni/nodebestpractices
+- **Real World App**: https://github.com/gothinkster/node-express-realworld-example-app
+- **MERN Stack**: https://github.com/amazingandyyy/mern-stack-example
+
+#### Project Structure
+```
+nodejs-express-api/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml
+│       ├── deploy.yml
+│       └── security-scan.yml
+├── src/
+│   ├── config/
+│   │   └── database.js
+│   ├── controllers/
+│   │   └── userController.js
+│   ├── models/
+│   │   └── User.js
+│   ├── routes/
+│   │   └── userRoutes.js
+│   ├── middleware/
+│   │   ├── auth.js
+│   │   └── errorHandler.js
+│   ├── utils/
+│   │   └── validator.js
+│   └── server.js
+├── tests/
+│   ├── unit/
+│   │   └── user.test.js
+│   └── integration/
+│       └── api.test.js
+├── .env.example
+├── .eslintrc.json
+├── .gitignore
+├── Dockerfile
+├── package.json
+└── README.md
+```
+
+#### File: package.json
 ```json
 {
-  "name": "express-api",
+  "name": "nodejs-express-api",
   "version": "1.0.0",
+  "description": "A comprehensive Express.js REST API",
+  "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "test": "jest",
-    "lint": "eslint src/"
+    "test": "jest --coverage",
+    "test:watch": "jest --watch",
+    "test:integration": "jest --testPathPattern=integration",
+    "lint": "eslint src/ tests/",
+    "lint:fix": "eslint src/ tests/ --fix",
+    "format": "prettier --write \"src/**/*.js\" \"tests/**/*.js\"",
+    "prepare": "husky install"
   },
+  "keywords": ["express", "api", "rest", "nodejs"],
+  "author": "Your Name",
+  "license": "MIT",
   "dependencies": {
-    "express": "^4.18.0",
-    "dotenv": "^16.0.0"
+    "express": "^4.18.2",
+    "dotenv": "^16.3.1",
+    "mongoose": "^7.5.0",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "express-validator": "^7.0.1",
+    "helmet": "^7.0.0",
+    "cors": "^2.8.5",
+    "morgan": "^1.10.0",
+    "compression": "^1.7.4"
   },
   "devDependencies": {
-    "jest": "^29.0.0",
-    "nodemon": "^3.0.0",
-    "eslint": "^8.0.0"
+    "jest": "^29.6.4",
+    "supertest": "^6.3.3",
+    "nodemon": "^3.0.1",
+    "eslint": "^8.48.0",
+    "prettier": "^3.0.3",
+    "husky": "^8.0.3",
+    "lint-staged": "^14.0.1"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "coveragePathIgnorePatterns": ["/node_modules/"],
+    "collectCoverageFrom": ["src/**/*.js"]
+  },
+  "lint-staged": {
+    "*.js": ["eslint --fix", "prettier --write"]
   }
 }
 ```
 
-**File: src/server.js**
+#### File: src/server.js
 ```javascript
+require('dotenv').config();
 const express = require('express');
+const helmet = require('helmet');
+const cors = require('cors');
+const morgan = require('morgan');
+const compression = require('compression');
+
+const userRoutes = require('./routes/userRoutes');
+const errorHandler = require('./middleware/errorHandler');
+const { connectDB } = require('./config/database');
+
 const app = express();
 const port = process.env.PORT || 3000;
 
+// Database connection
+connectDB();
+
+// Security middleware
+app.use(helmet());
+app.use(cors());
+app.use(compression());
+
+// Logging
+app.use(morgan('combined'));
+
+// Body parsing
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-// Routes
+// Health check
+app.get('/health', (req, res) => {
+  res.status(200).json({ 
+    status: 'UP', 
+    timestamp: new Date().toISOString() 
+  });
+});
+
+// API Routes
 app.get('/', (req, res) => {
-  res.json({ message: 'Welcome to the API' });
+  res.json({ 
+    message: 'Welcome to Express API',
+    version: '1.0.0',
+    endpoints: {
+      health: '/health',
+      users: '/api/users',
+      docs: '/api/docs'
+    }
+  });
 });
 
-app.get('/api/users', (req, res) => {
-  const users = [
-    { id: 1, name: 'John Doe' },
-    { id: 2, name: 'Jane Smith' }
-  ];
-  res.json(users);
+app.use('/api/users', userRoutes);
+
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({ error: 'Route not found' });
 });
 
-app.post('/api/users', (req, res) => {
-  const newUser = req.body;
-  res.status(201).json(newUser);
-});
+// Error handling middleware
+app.use(errorHandler);
 
-app.listen(port, () => {
-  console.log(`Server running on port ${port}`);
-});
+// Start server
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(port, () => {
+    console.log(`🚀 Server running on port ${port}`);
+    console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
+  });
+}
 
 module.exports = app;
 ```
 
-**File: .github/workflows/ci.yml**
-```yaml
-name: CI
+#### File: src/config/database.js
+```javascript
+const mongoose = require('mongoose');
 
-on: [push, pull_request]
+const connectDB = async () => {
+  try {
+    const conn = await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/expressdb', {
+      useNewUrlParser: true,
+      useUnifiedTopology: true,
+    });
+    console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
+  } catch (error) {
+    console.error(`❌ MongoDB Connection Error: ${error.message}`);
+    process.exit(1);
+  }
+};
+
+module.exports = { connectDB };
+```
+
+#### File: src/models/User.js
+```javascript
+const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+
+const userSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: [true, 'Name is required'],
+    trim: true,
+    minlength: 2,
+    maxlength: 50
+  },
+  email: {
+    type: String,
+    required: [true, 'Email is required'],
+    unique: true,
+    lowercase: true,
+    match: [/^\S+@\S+\.\S+$/, 'Please provide a valid email']
+  },
+  password: {
+    type: String,
+    required: [true, 'Password is required'],
+    minlength: 6,
+    select: false
+  },
+  role: {
+    type: String,
+    enum: ['user', 'admin'],
+    default: 'user'
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now
+  }
+}, {
+  timestamps: true
+});
+
+// Hash password before saving
+userSchema.pre('save', async function(next) {
+  if (!this.isModified('password')) return next();
+  this.password = await bcrypt.hash(this.password, 12);
+  next();
+});
+
+// Compare password method
+userSchema.methods.comparePassword = async function(candidatePassword) {
+  return await bcrypt.compare(candidatePassword, this.password);
+};
+
+module.exports = mongoose.model('User', userSchema);
+```
+
+#### File: src/controllers/userController.js
+```javascript
+const User = require('../models/User');
+const jwt = require('jsonwebtoken');
+
+// Generate JWT Token
+const generateToken = (userId) => {
+  return jwt.sign({ id: userId }, process.env.JWT_SECRET || 'secret', {
+    expiresIn: '7d'
+  });
+};
+
+// @desc    Get all users
+// @route   GET /api/users
+// @access  Public
+exports.getAllUsers = async (req, res, next) => {
+  try {
+    const users = await User.find().select('-password');
+    res.status(200).json({
+      success: true,
+      count: users.length,
+      data: users
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get single user
+// @route   GET /api/users/:id
+// @access  Public
+exports.getUserById = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.params.id).select('-password');
+    if (!user) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'User not found' 
+      });
+    }
+    res.status(200).json({ success: true, data: user });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Create user
+// @route   POST /api/users
+// @access  Public
+exports.createUser = async (req, res, next) => {
+  try {
+    const { name, email, password } = req.body;
+    
+    // Check if user exists
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'User already exists' 
+      });
+    }
+    
+    const user = await User.create({ name, email, password });
+    const token = generateToken(user._id);
+    
+    res.status(201).json({
+      success: true,
+      data: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        token
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update user
+// @route   PUT /api/users/:id
+// @access  Private
+exports.updateUser = async (req, res, next) => {
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      { new: true, runValidators: true }
+    ).select('-password');
+    
+    if (!user) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'User not found' 
+      });
+    }
+    
+    res.status(200).json({ success: true, data: user });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Delete user
+// @route   DELETE /api/users/:id
+// @access  Private
+exports.deleteUser = async (req, res, next) => {
+  try {
+    const user = await User.findByIdAndDelete(req.params.id);
+    
+    if (!user) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'User not found' 
+      });
+    }
+    
+    res.status(200).json({ 
+      success: true, 
+      message: 'User deleted successfully' 
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+```
+
+#### File: src/routes/userRoutes.js
+```javascript
+const express = require('express');
+const router = express.Router();
+const { body } = require('express-validator');
+const {
+  getAllUsers,
+  getUserById,
+  createUser,
+  updateUser,
+  deleteUser
+} = require('../controllers/userController');
+
+// Validation middleware
+const validateUser = [
+  body('name').trim().isLength({ min: 2 }).withMessage('Name must be at least 2 characters'),
+  body('email').isEmail().withMessage('Please provide a valid email'),
+  body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
+];
+
+router.route('/')
+  .get(getAllUsers)
+  .post(validateUser, createUser);
+
+router.route('/:id')
+  .get(getUserById)
+  .put(updateUser)
+  .delete(deleteUser);
+
+module.exports = router;
+```
+
+#### File: src/middleware/errorHandler.js
+```javascript
+const errorHandler = (err, req, res, next) => {
+  console.error(err.stack);
+
+  // Mongoose validation error
+  if (err.name === 'ValidationError') {
+    const errors = Object.values(err.errors).map(e => e.message);
+    return res.status(400).json({
+      success: false,
+      error: 'Validation Error',
+      details: errors
+    });
+  }
+
+  // Mongoose duplicate key error
+  if (err.code === 11000) {
+    return res.status(400).json({
+      success: false,
+      error: 'Duplicate field value entered'
+    });
+  }
+
+  // JWT errors
+  if (err.name === 'JsonWebTokenError') {
+    return res.status(401).json({
+      success: false,
+      error: 'Invalid token'
+    });
+  }
+
+  // Default error
+  res.status(err.statusCode || 500).json({
+    success: false,
+    error: err.message || 'Server Error'
+  });
+};
+
+module.exports = errorHandler;
+```
+
+#### File: src/middleware/auth.js
+```javascript
+const jwt = require('jsonwebtoken');
+const User = require('../models/User');
+
+exports.protect = async (req, res, next) => {
+  let token;
+
+  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+    token = req.headers.authorization.split(' ')[1];
+  }
+
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      error: 'Not authorized to access this route'
+    });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret');
+    req.user = await User.findById(decoded.id);
+    next();
+  } catch (error) {
+    return res.status(401).json({
+      success: false,
+      error: 'Not authorized to access this route'
+    });
+  }
+};
+```
+
+#### File: tests/unit/user.test.js
+```javascript
+const User = require('../../src/models/User');
+
+describe('User Model', () => {
+  it('should create a valid user', () => {
+    const userData = {
+      name: 'John Doe',
+      email: 'john@example.com',
+      password: 'password123'
+    };
+    
+    const user = new User(userData);
+    expect(user.name).toBe(userData.name);
+    expect(user.email).toBe(userData.email);
+  });
+
+  it('should require email', () => {
+    const user = new User({
+      name: 'John Doe',
+      password: 'password123'
+    });
+    
+    const error = user.validateSync();
+    expect(error.errors.email).toBeDefined();
+  });
+});
+```
+
+#### File: tests/integration/api.test.js
+```javascript
+const request = require('supertest');
+const app = require('../../src/server');
+
+describe('User API Integration Tests', () => {
+  it('GET / should return welcome message', async () => {
+    const res = await request(app).get('/');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toHaveProperty('message');
+  });
+
+  it('GET /api/users should return all users', async () => {
+    const res = await request(app).get('/api/users');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toHaveProperty('success', true);
+    expect(res.body).toHaveProperty('data');
+  });
+
+  it('POST /api/users should create new user', async () => {
+    const newUser = {
+      name: 'Test User',
+      email: `test${Date.now()}@example.com`,
+      password: 'password123'
+    };
+    
+    const res = await request(app)
+      .post('/api/users')
+      .send(newUser);
+    
+    expect(res.statusCode).toBe(201);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data).toHaveProperty('token');
+  });
+});
+```
+
+#### File: .env.example
+```env
+# Server Configuration
+NODE_ENV=development
+PORT=3000
+
+# Database
+MONGODB_URI=mongodb://localhost:27017/expressdb
+
+# JWT Secret
+JWT_SECRET=your_jwt_secret_key_here
+
+# CORS
+CORS_ORIGIN=http://localhost:3000
+```
+
+#### File: .eslintrc.json
+```json
+{
+  "env": {
+    "node": true,
+    "es2021": true,
+    "jest": true
+  },
+  "extends": "eslint:recommended",
+  "parserOptions": {
+    "ecmaVersion": 12
+  },
+  "rules": {
+    "indent": ["error", 2],
+    "quotes": ["error", "single"],
+    "semi": ["error", "always"],
+    "no-console": "off"
+  }
+}
+```
+
+#### File: Dockerfile
+```dockerfile
+FROM node:18-alpine
+
+WORKDIR /app
+
+COPY package*.json ./
+
+RUN npm ci --only=production
+
+COPY . .
+
+EXPOSE 3000
+
+USER node
+
+CMD ["node", "src/server.js"]
+```
+
+#### File: .github/workflows/ci.yml
+```yaml
+name: Node.js CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    
+    strategy:
+      matrix:
+        node-version: [16.x, 18.x, 20.x]
+    
+    services:
+      mongodb:
+        image: mongo:6
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand({ping: 1})'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    
     steps:
-      - uses: actions/checkout@v3
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Setup Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v3
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
+    
+    - name: Install dependencies
+      run: npm ci
+    
+    - name: Run linter
+      run: npm run lint
+    
+    - name: Run tests with coverage
+      run: npm test
+      env:
+        MONGODB_URI: mongodb://localhost:27017/test-db
+        JWT_SECRET: test-secret
+    
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v3
+      with:
+        files: ./coverage/lcov.info
+        flags: unittests
+    
+    - name: Build check
+      run: npm run start & sleep 5 && kill $!
+  
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v3
+    - uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+    - run: npm ci
+    - run: npm run lint
+
+#### File: .github/workflows/deploy.yml
+```yaml
+name: Deploy to Production
+
+on:
+  push:
+    branches: [ main ]
+    tags:
+      - 'v*'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+    
+    - name: Install dependencies
+      run: npm ci
+    
+    - name: Run tests
+      run: npm test
+    
+    - name: Build Docker image
+      run: |
+        docker build -t myapp:${{ github.sha }} .
+        docker tag myapp:${{ github.sha }} myapp:latest
+    
+    - name: Login to Docker Hub
+      uses: docker/login-action@v2
+      with:
+        username: ${{ secrets.DOCKER_USERNAME }}
+        password: ${{ secrets.DOCKER_PASSWORD }}
+    
+    - name: Push Docker image
+      run: |
+        docker push myapp:${{ github.sha }}
+        docker push myapp:latest
+    
+    - name: Deploy to server
+      uses: appleboy/ssh-action@master
+      with:
+        host: ${{ secrets.SERVER_HOST }}
+        username: ${{ secrets.SERVER_USER }}
+        key: ${{ secrets.SSH_PRIVATE_KEY }}
+        script: |
+          cd /app
+          docker-compose pull
+          docker-compose up -d
+          docker system prune -f
+```
+
+#### File: .github/workflows/security-scan.yml
+```yaml
+name: Security Scan
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '0 0 * * 0'  # Weekly on Sunday
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Run npm audit
+      run: npm audit --audit-level=moderate
+      continue-on-error: true
+    
+    - name: Run Snyk security scan
+      uses: snyk/actions/node@master
+      env:
+        SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+      with:
+        args: --severity-threshold=high
+    
+    - name: Run Trivy vulnerability scanner
+      uses: aquasecurity/trivy-action@master
+      with:
+        scan-type: 'fs'
+        scan-ref: '.'
+        format: 'sarif'
+        output: 'trivy-results.sarif'
+    
+    - name: Upload Trivy results to GitHub Security
+      uses: github/codeql-action/upload-sarif@v2
+      with:
+        sarif_file: 'trivy-results.sarif'
+```
+
+#### File: docker-compose.yml
+```yaml
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - MONGODB_URI=mongodb://mongo:27017/expressdb
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      - mongo
+    restart: unless-stopped
+  
+  mongo:
+    image: mongo:6
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+```
+
+#### File: README.md
+```markdown
+# Node.js Express REST API
+
+A production-ready Express.js REST API with MongoDB, authentication, and comprehensive testing.
+
+## 🚀 Features
+
+- ✅ RESTful API design
+- ✅ MongoDB with Mongoose ODM
+- ✅ JWT Authentication
+- ✅ Input validation
+- ✅ Error handling
+- ✅ Security best practices (Helmet, CORS)
+- ✅ Logging with Morgan
+- ✅ Comprehensive testing (Unit + Integration)
+- ✅ CI/CD with GitHub Actions
+- ✅ Docker support
+
+## 📋 Prerequisites
+
+- Node.js 16+ 
+- MongoDB 6+
+- npm or yarn
+
+## 🛠️ Installation
+
+\`\`\`bash
+# Clone repository
+git clone https://github.com/yourusername/nodejs-express-api.git
+cd nodejs-express-api
+
+# Install dependencies
+npm install
+
+# Setup environment variables
+cp .env.example .env
+# Edit .env with your configuration
+
+# Start MongoDB (if local)
+mongod
+
+# Run in development mode
+npm run dev
+
+# Run in production mode
+npm start
+\`\`\`
+
+## 🧪 Testing
+
+\`\`\`bash
+# Run all tests
+npm test
+
+# Run tests in watch mode
+npm run test:watch
+
+# Run integration tests only
+npm run test:integration
+
+# Run with coverage
+npm test -- --coverage
+\`\`\`
+
+## 📚 API Documentation
+
+### Base URL
+\`http://localhost:3000\`
+
+### Endpoints
+
+#### Health Check
+\`\`\`
+GET /health
+\`\`\`
+
+#### Users
+
+**Get All Users**
+\`\`\`
+GET /api/users
+\`\`\`
+
+**Get Single User**
+\`\`\`
+GET /api/users/:id
+\`\`\`
+
+**Create User**
+\`\`\`
+POST /api/users
+Content-Type: application/json
+
+{
+  "name": "John Doe",
+  "email": "john@example.com",
+  "password": "password123"
+}
+\`\`\`
+
+**Update User**
+\`\`\`
+PUT /api/users/:id
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "name": "Updated Name"
+}
+\`\`\`
+
+**Delete User**
+\`\`\`
+DELETE /api/users/:id
+Authorization: Bearer <token>
+\`\`\`
+
+## 🐳 Docker
+
+\`\`\`bash
+# Build image
+docker build -t nodejs-express-api .
+
+# Run container
+docker run -p 3000:3000 nodejs-express-api
+
+# Using docker-compose
+docker-compose up -d
+\`\`\`
+
+## 🔧 Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| NODE_ENV | Environment mode | development |
+| PORT | Server port | 3000 |
+| MONGODB_URI | MongoDB connection string | mongodb://localhost:27017/expressdb |
+| JWT_SECRET | Secret key for JWT | (required) |
+
+## 📦 Project Structure
+
+\`\`\`
+src/
+├── config/         # Configuration files
+├── controllers/    # Route controllers
+├── middleware/     # Custom middleware
+├── models/         # Database models
+├── routes/         # API routes
+├── utils/          # Utility functions
+└── server.js       # App entry point
+\`\`\`
+
+## 🤝 Contributing
+
+1. Fork the repository
+2. Create your feature branch (\`git checkout -b feature/amazing-feature\`)
+3. Commit your changes (\`git commit -m 'Add amazing feature'\`)
+4. Push to the branch (\`git push origin feature/amazing-feature\`)
+5. Open a Pull Request
+
+## 📝 License
+
+MIT License - see LICENSE file for details
+
+## 🔗 Links
+
+- [Express.js Documentation](https://expressjs.com/)
+- [Mongoose Documentation](https://mongoosejs.com/)
+- [GitHub Actions Documentation](https://docs.github.com/actions)
+\`\`\`
+
+---
+
+### Additional Node.js GitHub Actions Examples
+
+#### Example: Automated Release and Changelog
+
+**File: .github/workflows/release.yml**
+```yaml
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+      with:
+        fetch-depth: 0
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+        registry-url: 'https://registry.npmjs.org'
+    
+    - name: Install dependencies
+      run: npm ci
+    
+    - name: Run tests
+      run: npm test
+    
+    - name: Build
+      run: npm run build
+    
+    - name: Generate changelog
+      id: changelog
+      uses: metcalfc/changelog-generator@v4.0.1
+      with:
+        myToken: ${{ secrets.GITHUB_TOKEN }}
+    
+    - name: Create GitHub Release
+      uses: actions/create-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ github.ref }}
+        release_name: Release ${{ github.ref }}
+        body: ${{ steps.changelog.outputs.changelog }}
+        draft: false
+        prerelease: false
+    
+    - name: Publish to NPM
+      run: npm publish
+      env:
+        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+```
+
+#### Example: Code Quality and Performance
+
+**File: .github/workflows/code-quality.yml**
+```yaml
+name: Code Quality
+
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+    
+    - name: Install dependencies
+      run: npm ci
+    
+    - name: Run ESLint
+      run: npm run lint -- --format json --output-file eslint-report.json
+      continue-on-error: true
+    
+    - name: Annotate code with ESLint results
+      uses: ataylorme/eslint-annotate-action@v2
+      with:
+        repo-token: ${{ secrets.GITHUB_TOKEN }}
+        report-json: eslint-report.json
+    
+    - name: Check code formatting
+      run: npx prettier --check "src/**/*.js"
+    
+    - name: Run complexity analysis
+      run: npx complexity-report src/
+    
+    - name: Bundle size check
+      uses: andresz1/size-limit-action@v1
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+```
+
+#### Example: Performance Testing
+
+**File: .github/workflows/performance.yml**
+```yaml
+name: Performance Testing
+
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  performance:
+    runs-on: ubuntu-latest
+    
+    services:
+      mongodb:
+        image: mongo:6
+        ports:
+          - 27017:27017
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+    
+    - name: Install dependencies
+      run: |
+        npm ci
+        npm install -g artillery
+    
+    - name: Start server
+      run: npm start &
+      env:
+        NODE_ENV: test
+        MONGODB_URI: mongodb://localhost:27017/test
+    
+    - name: Wait for server
+      run: npx wait-on http://localhost:3000/health
+    
+    - name: Run load tests
+      run: artillery run tests/performance/load-test.yml
+    
+    - name: Upload performance report
+      uses: actions/upload-artifact@v3
+      with:
+        name: performance-report
+        path: artillery-report.html
+```
+
+**File: tests/performance/load-test.yml**
+```yaml
+config:
+  target: "http://localhost:3000"
+  phases:
+    - duration: 60
+      arrivalRate: 10
+      name: "Warm up"
+    - duration: 120
+      arrivalRate: 50
+      name: "Sustained load"
+    - duration: 60
+      arrivalRate: 100
+      name: "Peak load"
+
+scenarios:
+  - name: "Get users endpoint"
+    flow:
+      - get:
+          url: "/api/users"
+      - think: 1
+      - get:
+          url: "/api/users/{{ $randomNumber(1, 100) }}"
+```
+
+#### Example: Database Migration
+
+**File: .github/workflows/migration.yml**
+```yaml
+name: Database Migration
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'migrations/**'
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+    
+    - name: Install dependencies
+      run: npm ci
+    
+    - name: Run migrations
+      run: npm run migrate:up
+      env:
+        MONGODB_URI: ${{ secrets.PROD_MONGODB_URI }}
+    
+    - name: Verify migration
+      run: npm run migrate:status
+    
+    - name: Notify on Slack
+      uses: 8398a7/action-slack@v3
+      with:
+        status: ${{ job.status }}
+        text: 'Database migration completed'
+        webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+      if: always()
+```
+
+---
+
+### Node.js Project Best Practices
+
+#### 1. Package.json Scripts Organization
+```json
+{
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "debug": "node --inspect src/server.js",
+    "test": "jest --coverage",
+    "test:unit": "jest tests/unit",
+    "test:integration": "jest tests/integration",
+    "test:watch": "jest --watch",
+    "test:e2e": "jest tests/e2e",
+    "lint": "eslint src/ tests/",
+    "lint:fix": "eslint src/ tests/ --fix",
+    "format": "prettier --write \"**/*.{js,json,md}\"",
+    "format:check": "prettier --check \"**/*.{js,json,md}\"",
+    "validate": "npm run lint && npm run format:check && npm test",
+    "build": "babel src -d dist",
+    "migrate:up": "node scripts/migrate.js up",
+    "migrate:down": "node scripts/migrate.js down",
+    "seed": "node scripts/seed.js",
+    "docs": "jsdoc -c jsdoc.json",
+    "prepare": "husky install",
+    "pre-commit": "lint-staged"
+  }
+}
+```
+
+#### 2. Husky Git Hooks Setup
+```json
+{
+  "husky": {
+    "hooks": {
+      "pre-commit": "lint-staged",
+      "pre-push": "npm test",
+      "commit-msg": "commitlint -E HUSKY_GIT_PARAMS"
+    }
+  },
+  "lint-staged": {
+    "*.js": [
+      "eslint --fix",
+      "prettier --write",
+      "jest --findRelatedTests"
+    ],
+    "*.{json,md}": [
+      "prettier --write"
+    ]
+  }
+}
+```
+
+#### 3. Environment-based Configuration
+
+**File: src/config/index.js**
+```javascript
+require('dotenv').config();
+
+const config = {
+  env: process.env.NODE_ENV || 'development',
+  port: process.env.PORT || 3000,
+  
+  database: {
+    uri: process.env.MONGODB_URI || 'mongodb://localhost:27017/app',
+    options: {
+      useNewUrlParser: true,
+      useUnifiedTopology: true,
+    }
+  },
+  
+  jwt: {
+    secret: process.env.JWT_SECRET || 'dev-secret',
+    expiresIn: process.env.JWT_EXPIRES_IN || '7d'
+  },
+  
+  cors: {
+    origin: process.env.CORS_ORIGIN || '*',
+    credentials: true
+  },
+  
+  logging: {
+    level: process.env.LOG_LEVEL || 'info',
+    format: process.env.NODE_ENV === 'production' ? 'json' : 'dev'
+  },
+  
+  redis: {
+    host: process.env.REDIS_HOST || 'localhost',
+    port: process.env.REDIS_PORT || 6379,
+    password: process.env.REDIS_PASSWORD
+  }
+};
+
+module.exports = config;
+```
+
+#### 4. Logging Setup with Winston
+
+**File: src/config/logger.js**
+```javascript
+const winston = require('winston');
+const config = require('./index');
+
+const logger = winston.createLogger({
+  level: config.logging.level,
+  format: winston.format.combine(
+    winston.format.timestamp(),
+    winston.format.errors({ stack: true }),
+    winston.format.json()
+  ),
+  transports: [
+    new winston.transports.File({ filename: 'logs/error.log', level: 'error' }),
+    new winston.transports.File({ filename: 'logs/combined.log' })
+  ]
+});
+
+if (config.env !== 'production') {
+  logger.add(new winston.transports.Console({
+    format: winston.format.combine(
+      winston.format.colorize(),
+      winston.format.simple()
+    )
+  }));
+}
+
+module.exports = logger;
+```
+
+---
+
+### Useful Node.js GitHub Repositories to Learn From
+
+1. **Express.js Examples**: https://github.com/expressjs/express/tree/master/examples
+2. **Node.js Best Practices**: https://github.com/goldbergyoni/nodebestpractices
+3. **Real World Example App**: https://github.com/gothinkster/node-express-realworld-example-app
+4. **MERN Stack Example**: https://github.com/amazingandyyy/mern-stack-example
+5. **Node.js Starter**: https://github.com/hagopj13/node-express-boilerplate
+6. **Microservices Example**: https://github.com/sqshq/piggymetrics
+7. **GraphQL API**: https://github.com/apollographql/apollo-server
+8. **Nest.js Framework**: https://github.com/nestjs/nest
+9. **Fastify Framework**: https://github.com/fastify/fastify
+10. **Serverless Framework**: https://github.com/serverless/serverless
+
+---
       - uses: actions/setup-node@v3
         with:
           node-version: '18'
