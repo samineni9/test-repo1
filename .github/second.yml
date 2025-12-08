@@ -3,5 +3,9 @@ on: push
 jobs:
   runs-on: ubuntu-latest
   steps:
-    echo "second job"
+    - name: test step1
+      run: echo "test step1"
+    - name: test step2
+      run: echo "test step2"
+    
     
